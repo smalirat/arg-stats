@@ -1,0 +1,93 @@
+# Despliegue a la VM de Oracle cuando el CI pasa en master (o a mano, desde
+# Actions -> Deploy -> Run workflow). Espera la aprobación del environment
+# "production" antes de tocar el servidor.
+#
+# Configuración (Settings del repo):
+#   Environments -> production: "Required reviewers" con el dueño del repo
+#   Secret  DEPLOY_SSH_KEY      llave privada ed25519 de despliegue (solo puede entregar versiones: deploy/autorizar-ci.sh)
+#   Secret  DEPLOY_KNOWN_HOSTS  host key de la VM (ssh-keyscan), para no aceptar un servidor impostor
+#   Variable DEPLOY_HOST        usuario@ip de la VM
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un despliegue a la vez, y sin cortar uno que ya empezó
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Desplegar en producción
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: https://arg-stats.duckdns.org
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # El commit que pasó el CI, no el último de master
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app-arg-stats/frontend/package-lock.json
+
+      # La VM gratis tiene poca RAM: el frontend se compila acá
+      - name: Build del frontend
+        working-directory: app-arg-stats/frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Paquete
+        run: |
+          tar -czf argstats.tar.gz -C app-arg-stats \
+            --exclude=backend/node_modules --exclude=backend/.env --exclude=backend/test \
+            backend frontend/dist frontend/package.json frontend/package-lock.json
+          ls -lh argstats.tar.gz
+
+      - name: Llave de despliegue
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # La llave tiene un comando forzado en el servidor (recibir-version.sh): lo que se
+      # manda como "comando" es solo la etiqueta de la versión
+      - name: Entregar e instalar
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "$DEPLOY_HOST" "${COMMIT::7}" < argstats.tar.gz
+
+      - name: El sitio responde
+        run: |
+          for i in $(seq 1 10); do
+            codigo=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 https://arg-stats.duckdns.org/ || true)
+            echo "intento $i: HTTP $codigo"
+            [ "$codigo" = 200 ] && exit 0
+            sleep 6
+          done
+          echo "::warning::El sitio no devolvió 200 (si la base está caída, la app igual quedó instalada)"
+
+      - name: Borrar la llave
+        if: always()
+        run: rm -f ~/.ssh/deploy

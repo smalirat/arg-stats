@@ -1,0 +1,82 @@
+# Revisión de cada push y PR: tests y chequeo del backend, build del frontend,
+# dependencias vulnerables y secretos filtrados. Si pasa en master, dispara el
+# despliegue (deploy.yml).
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (tests)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app-arg-stats/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app-arg-stats/backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Sintaxis de todos los archivos
+        run: find . -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -n1 node --check
+      - name: Tests
+        run: npm test
+        env:
+          NODE_ENV: production
+
+  frontend:
+    name: Frontend (build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app-arg-stats/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app-arg-stats/frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+  dependencias:
+    name: Dependencias vulnerables
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Solo lo que llega a producción; corta con vulnerabilidades altas o críticas
+      - name: npm audit (backend)
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: app-arg-stats/backend
+      - name: npm audit (frontend)
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: app-arg-stats/frontend
+
+  secretos:
+    name: Secretos en el código
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

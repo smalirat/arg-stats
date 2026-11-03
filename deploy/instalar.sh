@@ -45,8 +45,10 @@ systemctl restart argstats-backend argstats-frontend
 
 responde() {
     for _ in $(seq 1 30); do
-        if curl -fsS -o /dev/null http://127.0.0.1:3000/api/ediciones \
-            && curl -fsS -o /dev/null http://127.0.0.1:4321/; then
+        # /api/salud no consulta la base: una caída de Supabase no tiene que tirar abajo el
+        # despliegue. Del frontend alcanza con que conteste (todas sus páginas consultan la base).
+        if curl -fsS -o /dev/null http://127.0.0.1:3000/api/salud \
+            && curl -sS -o /dev/null http://127.0.0.1:4321/; then
             return 0
         fi
         sleep 2
@@ -69,3 +71,9 @@ fi
 
 echo "== Limpieza (quedan las últimas 3 versiones)"
 ls -1dt "$APP"/releases/* | tail -n +4 | xargs -r rm -rf
+
+# Deja esta copia de instalar.sh en el servidor: es la que usan los despliegues
+# desde GitHub Actions (recibir-version.sh), que no traen su propio instalador
+if [[ "$(readlink -f "$0")" != "$APP/bin/instalar.sh" ]]; then
+    install -D -m 755 "$0" "$APP/bin/instalar.sh"
+fi

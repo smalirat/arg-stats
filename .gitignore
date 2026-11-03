@@ -27,3 +27,6 @@ Thumbs.db
 TODO.txt
 DESPLIEGUE.md
 *.key
+
+# Documentación privada de operación (IPs, rutas de llaves, pasos internos)
+operacion/

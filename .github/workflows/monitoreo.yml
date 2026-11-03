@@ -1,0 +1,75 @@
+# Monitoreo del sitio cada 30 minutos. Si no responde, abre un issue
+# "Sitio caído" (GitHub te avisa por mail); cuando vuelve, lo comenta y lo cierra.
+#
+# Distingue dos casos: el servidor no contesta (VM, Caddy o la app caídos) o
+# contesta con error (normalmente la base de Supabase).
+#
+# Ojo: GitHub desactiva los workflows programados de un repo público después de
+# 60 días sin commits. Se reactiva desde Actions -> Monitoreo -> Enable workflow.
+name: Monitoreo
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitoreo
+  cancel-in-progress: true
+
+env:
+  SITIO: https://arg-stats.duckdns.org
+  TITULO: Sitio caído
+
+jobs:
+  chequear:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Probar el sitio
+        id: prueba
+        run: |
+          # Dos intentos, por si es un corte de un segundo
+          for intento in 1 2; do
+            codigo=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 45 "$SITIO/" || echo 000)
+            [ "$codigo" = 200 ] && break
+            sleep 20
+          done
+          echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
+          echo "HTTP $codigo"
+
+      - name: Abrir, actualizar o cerrar el issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CODIGO: ${{ steps.prueba.outputs.codigo }}
+        run: |
+          abierto=$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[0].number // empty')
+          ahora=$(date -u '+%Y-%m-%d %H:%M UTC')
+
+          if [ "$CODIGO" = 200 ]; then
+            if [ -n "$abierto" ]; then
+              gh issue close "$abierto" --comment "Volvió a responder ($ahora)."
+            fi
+            exit 0
+          fi
+
+          if [ "$CODIGO" = 000 ]; then
+            causa="El servidor no contesta (VM, Caddy o la app caídos)."
+          else
+            causa="El sitio contesta HTTP $CODIGO: probablemente la base de datos (Supabase) no responde."
+          fi
+
+          if [ -n "$abierto" ]; then
+            gh issue comment "$abierto" --body "Sigue caído ($ahora): $causa"
+          else
+            gh issue create --title "$TITULO" --body "$SITIO no responde desde $ahora.
+
+          $causa
+
+          Este issue lo abrió el workflow de monitoreo y se cierra solo cuando el sitio vuelve."
+          fi
+          exit 1

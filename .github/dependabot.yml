@@ -1,0 +1,33 @@
+# PRs automáticos con actualizaciones de dependencias. Las de seguridad llegan
+# apenas se publican; el resto, una vez por semana y agrupadas para no llenar
+# de PRs. Cada PR pasa por el CI antes de poder mergearse.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /app-arg-stats/backend
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      menores:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "deps(backend)"
+
+  - package-ecosystem: npm
+    directory: /app-arg-stats/frontend
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      menores:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "deps(frontend)"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "ci"

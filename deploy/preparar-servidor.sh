@@ -10,8 +10,11 @@
 # él (para no romper los links cuando se cambia de dominio).
 #
 # Qué hace: swap, Node.js, Caddy (HTTPS automático), usuario y carpetas de la
-# app, servicios de systemd y puertos 80/443 en el firewall de la VM. Se puede
-# volver a correr sin romper nada.
+# app, servicios de systemd aislados, puertos 80/443 en el firewall de la VM,
+# actualizaciones de seguridad automáticas, SSH solo con llave, fail2ban y el
+# receptor de versiones de GitHub Actions. Se puede volver a correr sin romper
+# nada. Si instalar.sh y recibir-version.sh están en la misma carpeta que este
+# script, los deja en /opt/argstats/bin.
 set -euo pipefail
 
 DOMINIO="${1:?Uso: sudo bash preparar-servidor.sh <dominio> [dominio-viejo ...]}"
@@ -28,7 +31,8 @@ fi
 echo "== Paquetes del sistema"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
-apt-get install -y curl ca-certificates gnupg debian-keyring debian-archive-keyring apt-transport-https iptables-persistent
+apt-get install -y curl ca-certificates gnupg debian-keyring debian-archive-keyring apt-transport-https iptables-persistent \
+    unattended-upgrades fail2ban
 
 echo "== Swap (las VM gratis tienen 1 GB de RAM: sin swap, npm puede quedarse sin memoria)"
 if ! swapon --show | grep -q /swapfile; then
@@ -58,9 +62,43 @@ fi
 
 echo "== Usuario y carpetas"
 id argstats >/dev/null 2>&1 || useradd --system --home "$APP" --shell /usr/sbin/nologin argstats
-mkdir -p "$APP/releases" "$APP/compartido"
-chown -R argstats:argstats "$APP"
+mkdir -p "$APP/releases" "$APP/compartido" "$APP/bin"
+chown -R argstats:argstats "$APP/releases" "$APP/compartido"
 chmod 755 "$APP"
+# Los scripts de instalación son de root: el usuario de la app no los puede cambiar
+chown root:root "$APP/bin"
+AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+for script in instalar.sh recibir-version.sh; do
+    if [[ -f "$AQUI/$script" ]]; then
+        install -o root -g root -m 755 "$AQUI/$script" "$APP/bin/$script"
+    fi
+done
+
+echo "== Seguridad del sistema"
+# Parches de seguridad de Ubuntu todos los días (sin reiniciar la VM sola)
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+CONF
+# SSH solo con llave y sin root (las imágenes de Oracle ya vienen así: esto lo asegura)
+cat > /etc/ssh/sshd_config.d/90-argstats.conf <<'CONF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+MaxAuthTries 3
+CONF
+sshd -t
+systemctl reload ssh
+# fail2ban: 5 intentos fallidos de SSH en 10 minutos bloquean la IP por una hora
+cat > /etc/fail2ban/jail.d/argstats.local <<'CONF'
+[sshd]
+enabled = true
+maxretry = 5
+findtime = 10m
+bantime = 1h
+CONF
+systemctl enable fail2ban
+systemctl restart fail2ban
 
 echo "== Firewall de la VM: 80 y 443"
 # Las imágenes de Ubuntu de Oracle traen iptables que rechaza todo salvo SSH.
@@ -86,6 +124,21 @@ EnvironmentFile=$APP/compartido/backend.env
 ExecStart=/usr/bin/env NODE_ENV=production HOST=127.0.0.1 PORT=3000 /usr/bin/node --max-old-space-size=384 server.js
 Restart=always
 RestartSec=3
+# Aislamiento: sin privilegios nuevos, sistema de solo lectura, sin /home ni dispositivos
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target
@@ -104,6 +157,21 @@ Environment=NODE_ENV=production HOST=127.0.0.1 PORT=4321 API_URL=http://127.0.0.
 ExecStart=/usr/bin/node --max-old-space-size=256 dist/server/entry.mjs
 Restart=always
 RestartSec=3
+# Aislamiento: sin privilegios nuevos, sistema de solo lectura, sin /home ni dispositivos
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target
@@ -145,10 +213,13 @@ $DOMINIO {
     encode zstd gzip
 
     header {
-        Strict-Transport-Security "max-age=31536000"
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
         X-Content-Type-Options "nosniff"
         Referrer-Policy "strict-origin-when-cross-origin"
         X-Frame-Options "DENY"
+        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        # Scripts y estilos propios (Astro mete algunos en línea); escudos e imágenes de cualquier https
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
         -Server
     }
 

@@ -46,7 +46,9 @@ if (-not (Test-Path $Llave)) { throw "No existe la llave $Llave" }
 
 if ($Preparar) {
     Paso "Preparando la VM para $Dominio"
-    Correr scp ($ssh + @((Join-Path $PSScriptRoot 'preparar-servidor.sh'), "${Servidor}:/tmp/preparar-servidor.sh"))
+    # Junto con instalar.sh y recibir-version.sh, que preparar-servidor.sh deja en /opt/argstats/bin
+    $scripts = @('preparar-servidor.sh', 'instalar.sh', 'recibir-version.sh') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    Correr scp ($ssh + $scripts + @("${Servidor}:/tmp/"))
     Correr ssh ($ssh + @($Servidor, "sudo bash /tmp/preparar-servidor.sh $Dominio"))
 }
 
