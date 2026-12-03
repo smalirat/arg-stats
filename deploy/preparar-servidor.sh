@@ -96,7 +96,30 @@ enabled = true
 maxretry = 5
 findtime = 10m
 bantime = 1h
+
+# Límite de pedidos por IP (el Caddy de apt no trae rate_limit, y uno compilado aparte lo pisarían
+# las actualizaciones). Lee el log de Caddy: más de 600 pedidos en un minuto (10 por segundo
+# sostenidos; una persona navegando no llega ni cerca) bloquea la IP en 80/443 por 10 minutos.
+# Usa client_ip: con Cloudflare adelante, declarar sus rangos en trusted_proxies de Caddy o se
+# bloquearía a Cloudflare entero.
+[caddy-pedidos]
+enabled = true
+port = http,https
+filter = caddy-pedidos
+logpath = /var/log/caddy/argstats.log
+backend = polling
+maxretry = 600
+findtime = 1m
+bantime = 10m
 CONF
+cat > /etc/fail2ban/filter.d/caddy-pedidos.conf <<'CONF'
+[Definition]
+failregex = "client_ip":"<HOST>"
+datepattern = "ts":{EPOCH}
+CONF
+# El jail necesita que el log exista (Caddy lo crea recién al arrancar con la config de abajo)
+mkdir -p /var/log/caddy
+touch /var/log/caddy/argstats.log
 systemctl enable fail2ban
 systemctl restart fail2ban
 
@@ -212,6 +235,11 @@ cat > /etc/caddy/Caddyfile <<EOF
 $DOMINIO {
     encode zstd gzip
 
+    # La app solo lee: ningún pedido legítimo manda más de 1 MB
+    request_body {
+        max_size 1MB
+    }
+
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
         X-Content-Type-Options "nosniff"
@@ -269,6 +297,7 @@ caddy validate --config /etc/caddy/Caddyfile
 mkdir -p /var/log/caddy
 chown -R caddy:caddy /var/log/caddy
 systemctl restart caddy
+systemctl restart fail2ban
 
 echo
 echo "Listo. Falta:"
