@@ -21,10 +21,13 @@ controles AS (
 
     UNION ALL
     -- En Primera el playoff es parte del torneo (misma edición, rondas 1/8, 1/4...): una
-    -- edición "... Playoff" aparte deja el torneo sin llaves y duplica campeones
+    -- edición "... Playoff" (o la final de la Copa de la Liga) aparte deja el torneo
+    -- sin llaves y duplica campeones
     SELECT 'error', 'playoff de Primera en una edición aparte',
            count(*), string_agg(edicion_id || ' ' || nombre_torneo || ' ' || temporada, '; ')
-    FROM ediciones WHERE nombre_torneo ~ '^(Liga Profesional|Copa de la Liga Profesional).* Playoff$'
+    FROM ediciones
+    WHERE nombre_torneo ~ '^(Liga Profesional|Copa de la Liga Profesional).* Playoff$'
+       OR nombre_torneo = 'Copa de la Liga Profesional Final'
 
     UNION ALL
     SELECT 'error', 'terminado sin resultado',

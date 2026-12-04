@@ -4,8 +4,8 @@ const { competicionDe } = require('../config/competiciones');
 const { traerTodo } = require('../utils/traerTodo');
 const { esTerminado, esPendiente, claveCompeticion, construirTablas, agruparPosiciones, promedio } = require('../utils/futbol');
 const { cargarEquipos, COLUMNAS_PARTIDO, normalizarPartido, porFecha, partidoParaVista } = require('./comun');
-const { armarLlaves } = require('../utils/llaves');
-const { formatoDe } = require('../config/playoffs');
+const { armarLlaves, esEliminatoria } = require('../utils/llaves');
+const { formatoDe, tipoDePlayoff } = require('../config/playoffs');
 
 // Mínimo de partidos con puntaje para el ranking de puntaje del torneo
 const MIN_PARTIDOS_PUNTAJE = 5;
@@ -75,22 +75,37 @@ const getEdicionDetails = async (id) => {
 
     const todos = partidosRaw.map(normalizarPartido).sort(porFecha);
     const partidos = todos.filter(p => p.edicion_id === edicionId);
-    const posicionesEdicion = posicionesRes.data.filter(f => f.edicion_id === edicionId);
 
-    // Cuadro de eliminación (playoff o copa). Con formato conocido y sin playoff
-    // empezado, proyectado con la tabla actual (solo si ya se jugó algo)
-    const formato = formatoDe(edicion);
-    const cuadro = armarLlaves({
-        partidos,
-        posiciones: posicionesEdicion.some(f => f.partidos_jugados > 0) ? posicionesEdicion : [],
-        formato,
-    });
+    // Cuadros de eliminación: el de esta edición (playoff o copa) y los de las
+    // ediciones de la temporada que son solo eliminación directa (en el ascenso,
+    // reducido, final por el campeonato, descenso...). La pestaña Llaves los
+    // ofrece en un selector. Con formato conocido y sin playoff empezado, el de
+    // esta edición se proyecta con la tabla actual (solo si ya se jugó algo).
+    const partidosDe = (eid) => todos.filter(p => p.edicion_id === eid);
+    const soloEliminacion = (eid) => { const ps = partidosDe(eid); return ps.length > 0 && ps.every(esEliminatoria); };
+    const cuadros = hermanas
+        .filter(e => e.edicion_id === edicionId || soloEliminacion(e.edicion_id))
+        .map(e => {
+            const ps = partidosDe(e.edicion_id);
+            const pos = posicionesRes.data.filter(f => f.edicion_id === e.edicion_id);
+            const cuadro = armarLlaves({
+                partidos: ps,
+                posiciones: pos.some(f => f.partidos_jugados > 0) ? pos : [],
+                formato: formatoDe(e),
+            });
+            const tieneFechas = ps.some(p => !esEliminatoria(p));
+            return cuadro && { edicion: e, cuadro, tipo: tipoDePlayoff(e, tieneFechas), inicio: ps.find(esEliminatoria)?.fecha_utc ?? '' };
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.inicio.localeCompare(b.inicio));
 
     const mini = await cargarEquipos([
         ...partidos.flatMap(p => [p.equipo_local_id, p.equipo_visitante_id]),
-        ...(cuadro?.rondas ?? []).flatMap(r => r.cruces.flatMap(c => c.equipos)).filter(id => id != null),
+        ...cuadros.flatMap(({ cuadro }) => cuadro.rondas.flatMap(r => r.cruces.flatMap(c => c.equipos))).filter(id => id != null),
     ]);
-    const llaves = cuadro && {
+    const llaves = cuadros.map(({ edicion: e, cuadro, tipo }) => ({
+        edicion_id: e.edicion_id,
+        tipo,
         proyectado: cuadro.proyectado,
         rondas: cuadro.rondas.map(r => ({
             ronda: r.ronda,
@@ -105,10 +120,10 @@ const getEdicionDetails = async (id) => {
                     penales: c.penales ? c.penales[id] : null,
                     ganador: c.ganador === id,
                 }),
-                partidos: c.partidos.map(p => partidoParaVista(p, mini, edicion)),
+                partidos: c.partidos.map(p => partidoParaVista(p, mini, e)),
             })),
         })),
-    };
+    }));
 
     const tablas = construirTablas({
         ediciones: [edicion],

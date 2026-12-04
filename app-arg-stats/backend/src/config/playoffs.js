@@ -28,4 +28,33 @@ const FORMATOS = [
 const formatoDe = (edicion) => FORMATOS.find(f =>
     f.torneo.test(edicion.nombre_torneo) && Number(String(edicion.temporada).slice(0, 4)) >= f.desde) ?? null;
 
-module.exports = { FORMATOS, formatoDe };
+// Nombre del tipo de playoff para el selector de la pestaña Llaves, según cómo
+// FotMob nombra las ediciones de eliminación directa de cada temporada
+const ETAPA = { 1: 'Primera', 2: 'Segunda', 3: 'Tercera', 4: 'Cuarta', 5: 'Quinta' };
+const TIPOS = [
+    [/Championship Playoff$/i, 'Final por el campeonato'],
+    [/Promotion Playoff$/i, 'Reducido por el ascenso'],
+    [/Relegation Playoff$/i, 'Descenso'],
+    [/Relegation 2nd Stage$/i, 'Descenso, segunda etapa'],
+    [/Desempate Descenso$/i, 'Desempate por el descenso'],
+    [/Additional match$/i, 'Partido adicional'],
+    [/Promoci[oó]n$/i, 'Promoción'],
+    [/Fase Tercer Ascenso$/i, 'Tercer ascenso'],
+    [/Complemento Final Stage$/i, 'Complemento, etapa final'],
+    [/Final Stage$/i, 'Etapa final'],
+    [/(\d)(st|nd|rd|th) stage$/i, (m) => `${ETAPA[m[1]] ?? m[1]} etapa`],
+    [/Superfinal$/i, 'Superfinal'],
+    [/Liguilla (\w+)$/i, (m) => `Liguilla ${m[1]}`],
+    [/Playoff$/i, 'Reducido'],
+];
+
+/** tieneFechas: la edición también tiene fase regular (Apertura, Clausura, Copa de la Liga) */
+const tipoDePlayoff = (edicion, tieneFechas = false) => {
+    for (const [re, nombre] of TIPOS) {
+        const m = edicion.nombre_torneo.match(re);
+        if (m) return typeof nombre === 'function' ? nombre(m) : nombre;
+    }
+    return tieneFechas ? 'Playoff' : 'Cuadro';
+};
+
+module.exports = { FORMATOS, formatoDe, tipoDePlayoff };

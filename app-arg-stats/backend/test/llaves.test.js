@@ -89,3 +89,50 @@ test('ida y vuelta: gana el global; con global empatado, los penales de la vuelt
     assert.equal(enJuego.estado, 'en juego');
     assert.equal(enJuego.ganador, null);
 });
+
+test('el cuadro de ese año cruzaba distinto que el formato: se ordena por los partidos', () => {
+    // Copa de la Liga: el formato cruza cuartos 1 con 2, pero acá se cruzaron 1 con 4
+    const copa = formatoDe({ nombre_torneo: 'Copa de la Liga Profesional', temporada: '2021' });
+    const partidos = [
+        partido('1/4', 101, 204, 1, 0), partido('1/4', 202, 103, 1, 0),
+        partido('1/4', 201, 104, 1, 0), partido('1/4', 102, 203, 1, 0),
+        partido('1/2', 101, 102, 1, 0), partido('1/2', 202, 201, 1, 0),
+        partido('final', 101, 202, 1, 0),
+    ];
+    const cuadro = armarLlaves({ partidos, posiciones, formato: copa });
+    const [cuartos, semis, final] = cuadro.rondas;
+    assert.deepEqual(semis.cruces.map(c => c.equipos.slice().sort()), [[101, 102], [201, 202]]);
+    // Cada semi sale de dos cuartos vecinos y nadie aparece dos veces
+    assert.deepEqual(cuartos.cruces.map(c => c.ganador), [101, 102, 202, 201]);
+    assert.deepEqual(cuartos.cruces[0].semillas, ['1A', '4B']);
+    assert.equal(final.cruces[0].ganador, 101);
+});
+
+test('cruce empatado sin penales (gol de visitante): ganó el que jugó la ronda siguiente', () => {
+    const partidos = [
+        partido('1/2', 1, 2, 1, 1), partido('1/2', 2, 1, 0, 0),
+        partido('1/2', 3, 4, 2, 0),
+        partido('final', 2, 3, 1, 0),
+    ];
+    const cuadro = armarLlaves({ partidos });
+    assert.equal(cuadro.rondas[0].cruces.find(c => c.equipos.includes(1)).ganador, 2);
+});
+
+test('rondas que no encajan de a pares: se muestran como se jugaron', () => {
+    // Una sola semi cargada y la final con un equipo que no viene de ella
+    const partidos = [partido('1/2', 1, 2, 3, 1), partido('final', 1, 9, 2, 3)];
+    const cuadro = armarLlaves({ partidos });
+    assert.deepEqual(cuadro.rondas.map(r => [r.ronda, r.cruces.length]), [['1/2', 1], ['final', 1]]);
+    assert.equal(cuadro.rondas[1].cruces[0].ganador, 9);
+});
+
+test('tipoDePlayoff: nombre del selector de la pestaña Llaves', () => {
+    const { tipoDePlayoff } = require('../src/config/playoffs');
+    const t = (nombre_torneo, fechas) => tipoDePlayoff({ nombre_torneo }, fechas);
+    assert.equal(t('Primera Nacional Promotion Playoff'), 'Reducido por el ascenso');
+    assert.equal(t('Federal A Championship Playoff'), 'Final por el campeonato');
+    assert.equal(t('Primera Nacional Relegation Playoff'), 'Descenso');
+    assert.equal(t('Federal A 3rd stage'), 'Tercera etapa');
+    assert.equal(t('Liga Profesional Apertura', true), 'Playoff');
+    assert.equal(t('Copa Argentina'), 'Cuadro');
+});

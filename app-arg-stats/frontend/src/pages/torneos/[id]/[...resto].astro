@@ -36,7 +36,19 @@ const rankings = data.rankings || { goleadores: [], asistentes: [], puntuados: [
 const equipos = data.equipos || [];
 
 // Llaves: solo en ediciones con eliminación directa (o un playoff proyectado)
-const llaves = data.llaves ?? null;
+// Llaves: los cuadros de eliminación de la temporada (el de esta edición y, en el
+// ascenso, reducido, final por el campeonato, descenso...). ?playoff= elige cuál
+const cuadros: any[] = data.llaves ?? [];
+const pedido = Number(Astro.url.searchParams.get("playoff"));
+const llaves = cuadros.find((c) => c.edicion_id === pedido)
+  ?? cuadros.find((c) => c.edicion_id === edicion.edicion_id)
+  ?? cuadros[0]
+  ?? null;
+const opcionesLlaves = cuadros.map((c) => ({
+  tipo: c.tipo,
+  href: `${urlTorneo(edicion, "llaves")}?playoff=${c.edicion_id}`,
+  activa: c === llaves,
+}));
 if (tab === "llaves" && !llaves) return Astro.redirect(urlTorneo(edicion), 302);
 
 const pestanas = [
@@ -179,7 +191,7 @@ const stats = tab === "estadisticas"
       </div>
     )}
 
-    {tab === "llaves" && llaves && <Llaves llaves={llaves} />}
+    {tab === "llaves" && llaves && <Llaves llaves={llaves} opciones={opcionesLlaves} />}
 
     {tab === "estadisticas" && (
       <div class="space-y-4 mb-4">
@@ -232,8 +244,8 @@ const stats = tab === "estadisticas"
 </BaseLayout>
 
 <script>
-  // Selector de temporada: lleva a la misma etapa de otra temporada
-  for (const select of document.querySelectorAll<HTMLSelectElement>('[data-temporada]')) {
+  // Selectores de temporada y de playoff: el valor es la URL a la que llevan
+  for (const select of document.querySelectorAll<HTMLSelectElement>('[data-temporada], [data-navegar]')) {
     select.addEventListener('change', () => { window.location.href = select.value; });
   }
 

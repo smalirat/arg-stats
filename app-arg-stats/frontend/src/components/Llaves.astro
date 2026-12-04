@@ -7,10 +7,12 @@ import { urlEquipo, urlPartido } from "../lib/urls";
 import { fechaCorta, ronda as nombreRonda } from "../lib/formato";
 
 interface Props {
-  llaves: { proyectado: boolean; rondas: { ronda: string; cruces: any[] }[] };
+  llaves: { tipo: string; proyectado: boolean; rondas: { ronda: string; cruces: any[] }[] };
+  // Otros cuadros de la temporada (reducido, final por el campeonato, descenso...)
+  opciones?: { tipo: string; href: string; activa: boolean }[];
 }
 
-const { llaves } = Astro.props;
+const { llaves, opciones = [] } = Astro.props;
 
 // "Ganador octavos 3"
 const RONDA_CORTA: Record<string, string> = {
@@ -25,6 +27,10 @@ const pares = (cruces: any[]) => {
   for (let i = 0; i < cruces.length; i += 2) out.push(cruces.slice(i, i + 2));
   return out;
 };
+
+// Hay líneas hacia la ronda siguiente solo si sus cruces salen de esta (de a
+// pares). Si no (reducidos con equipos que entran más tarde), se muestra tal como se jugó
+const unida = (ri: number) => llaves.rondas[ri + 1]?.cruces.every((c: any) => c.origen) ?? false;
 
 // Resultado de un equipo en el cruce: global si fue ida y vuelta; N/A si no se jugó
 const marcador = (e: any) => (e && e.goles != null ? String(e.goles) : "N/A");
@@ -43,7 +49,17 @@ const detalle = (c: any) => {
 ---
 
 <section class="border border-gray-300 bg-white" aria-labelledby="titulo-llaves">
-  <h2 id="titulo-llaves" class="bg-[#0f5231] text-white font-bold px-3 py-1.5">Llaves</h2>
+  <div class="bg-[#0f5231] text-white px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+    <h2 id="titulo-llaves" class="font-bold">Llaves</h2>
+    {opciones.length > 1 && (
+      <label class="text-xs font-bold">
+        Playoff
+        <select data-navegar class="ml-1 text-sm font-normal text-gray-900 bg-white border border-gray-300 p-0.5 focus:outline-2 focus:outline-white">
+          {opciones.map((o) => <option value={o.href} selected={o.activa}>{o.tipo}</option>)}
+        </select>
+      </label>
+    )}
+  </div>
   {llaves.proyectado && (
     <p class="px-3 py-2 text-xs text-gray-700 bg-[#f3f7f4] border-b border-gray-200">
       <strong>Proyección:</strong> así quedarían los cruces si la fase regular terminara hoy. Cambia con cada fecha.
@@ -56,7 +72,7 @@ const detalle = (c: any) => {
           <h3 class="text-xs font-bold uppercase tracking-wide text-gray-600 pb-1 mb-1 border-b border-gray-300">{nombreRonda(r.ronda)}</h3>
           <div class="cruces">
             {pares(r.cruces).map((par) => (
-              <div class:list={["par", { unido: par.length === 2 && ri < llaves.rondas.length - 1 }]}>
+              <div class:list={["par", { unido: par.length === 2 && unida(ri) }]}>
                 {par.map((c: any) => (
                   <div class="cruce">
                     <ol class="border border-gray-300">
