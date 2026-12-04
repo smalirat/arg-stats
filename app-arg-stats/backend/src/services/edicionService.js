@@ -14,7 +14,9 @@ const TOP_RANKING = 10;
 const getAllEdiciones = async () => {
     const { data, error } = await supabase
         .from('v_ediciones_resumen')
-        .select('*')
+        .select('edicion_id, nombre_torneo, temporada')
+        // Los playoffs que son parte de un torneo regular no van como torneo aparte
+        .is('principal_id', null)
         .order('temporada', { ascending: false });
 
     if (error) throw error;
@@ -36,27 +38,41 @@ const ordenarRondas = (rondas) => rondas.sort((a, b) => {
 const getEdicionDetails = async (id) => {
     const edicionId = Number(id);
 
-    const { data: edicion, error: errorEdicion } = await supabase
-        .from('ediciones')
-        .select('edicion_id, nombre_torneo, temporada')
+    const { data: fila, error: errorEdicion } = await supabase
+        .from('v_ediciones_resumen')
+        .select('edicion_id, nombre_torneo, temporada, principal_id')
         .eq('edicion_id', edicionId)
         .maybeSingle();
     if (errorEdicion) throw errorEdicion;
-    if (!edicion) throw new NotFoundError(`No se encontró la edición de torneo con ID ${id}`);
+    if (!fila) throw new NotFoundError(`No se encontró la edición de torneo con ID ${id}`);
+    const { principal_id: principalId, ...edicion } = fila;
+
+    // Playoff de un torneo regular (reducido, final por el campeonato...): no es un
+    // torneo aparte, la página lleva a la pestaña Llaves del torneo con este playoff
+    if (principalId != null) {
+        const { data: principal, error } = await supabase
+            .from('ediciones')
+            .select('edicion_id, nombre_torneo, temporada')
+            .eq('edicion_id', principalId)
+            .maybeSingle();
+        if (error) throw error;
+        if (principal) return { edicion, principal };
+    }
 
     const comp = competicionDe(edicion.nombre_torneo);
 
     // Etapas de la misma competición en la temporada, y la misma edición en otras temporadas
     const { data: relacionadas, error: errorRelacionadas } = await supabase
-        .from('ediciones')
-        .select('edicion_id, nombre_torneo, temporada')
+        .from('v_ediciones_resumen')
+        .select('edicion_id, nombre_torneo, temporada, principal_id')
         .like('nombre_torneo', `${comp?.prefijo ?? edicion.nombre_torneo}%`);
     if (errorRelacionadas) throw errorRelacionadas;
 
     const hermanas = relacionadas.filter(e => e.temporada === edicion.temporada && claveCompeticion(e) === claveCompeticion(edicion));
     const temporadas = relacionadas
         .filter(e => e.nombre_torneo === edicion.nombre_torneo)
-        .sort((a, b) => b.temporada.localeCompare(a.temporada));
+        .sort((a, b) => b.temporada.localeCompare(a.temporada))
+        .map(({ principal_id, ...e }) => e);
 
     // Partidos y posiciones de las etapas hermanas (para tomar los grupos si
     // esta etapa todavía no tiene posiciones cargadas)
@@ -198,7 +214,9 @@ const getEdicionDetails = async (id) => {
 
     return {
         edicion: { ...edicion, competicion: comp?.nombre ?? edicion.nombre_torneo },
-        etapas: hermanas.sort((a, b) => inicio(a).localeCompare(inicio(b))),
+        // Etapas del encabezado: sin los playoffs, que están en la pestaña Llaves
+        etapas: hermanas.filter(e => e.principal_id == null).sort((a, b) => inicio(a).localeCompare(inicio(b)))
+            .map(({ principal_id, ...e }) => e),
         temporadas,
         tablas,
         rondas,

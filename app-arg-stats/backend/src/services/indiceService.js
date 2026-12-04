@@ -245,7 +245,8 @@ const buscar = async (q) => {
     const [{ clubes }, jugadores, edicionesRes] = await Promise.all([
         clubesIndice(),
         jugadoresIndice(),
-        supabase.from('ediciones').select('edicion_id, nombre_torneo, temporada').ilike('nombre_torneo', `%${q.trim()}%`),
+        supabase.from('v_ediciones_resumen').select('edicion_id, nombre_torneo, temporada')
+            .ilike('nombre_torneo', `%${q.trim()}%`).is('principal_id', null),
     ]);
     if (edicionesRes.error) throw edicionesRes.error;
 

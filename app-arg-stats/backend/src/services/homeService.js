@@ -77,7 +77,8 @@ const getCompeticiones = async () => {
 const getHomeDashboard = async () => {
     const edicionesPromise = supabase
         .from('v_ediciones_resumen')
-        .select('*')
+        .select('edicion_id, nombre_torneo, temporada')
+        .is('principal_id', null)
         .order('temporada', { ascending: false })
         .limit(10);
 

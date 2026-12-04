@@ -21,6 +21,10 @@ const tab = (TABS_TORNEO as readonly string[]).includes(pedida) ? (pedida as (ty
 const data = await pedirApi(`/api/ediciones/${id}`);
 if (!data) return Astro.rewrite("/404");
 
+// Playoff de un torneo regular (reducido, final por el campeonato...): no es un
+// torneo aparte, se ve en la pestaña Llaves del torneo con ese playoff elegido
+if (data.principal) return Astro.redirect(`${urlTorneo(data.principal, "llaves")}?playoff=${id}`, 301);
+
 const edicion = data.edicion || {};
 
 // URL canónica (como FotMob): si el slug o la pestaña no coinciden, se redirige

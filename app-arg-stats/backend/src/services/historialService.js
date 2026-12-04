@@ -110,7 +110,7 @@ const rachas = (partidosPorEquipo, sigue, ordenActual) => {
 // --- Cálculo completo (cacheado) -------------------------------------------------
 
 const historial = conCache(async () => {
-    const ediciones = await traerTodo(() => supabase.from('ediciones').select('edicion_id, nombre_torneo, temporada').order('edicion_id'));
+    const ediciones = await traerTodo(() => supabase.from('v_ediciones_resumen').select('edicion_id, nombre_torneo, temporada, principal_id').order('edicion_id'));
     const primera = ediciones.filter(e => esPrimera(e.nombre_torneo));
     const edicionPorId = new Map(ediciones.map(e => [e.edicion_id, e]));
 
@@ -270,7 +270,9 @@ const nombreCorto = (nombre) => {
 
 const archivo = (ediciones) => {
     const porTemporada = new Map();
-    for (const e of ediciones) {
+    // Los playoffs de un torneo regular van en su pestaña Llaves, no como torneo aparte
+    for (const { principal_id: principalId, ...e } of ediciones) {
+        if (principalId != null) continue;
         if (!porTemporada.has(e.temporada)) porTemporada.set(e.temporada, { temporada: e.temporada, orden: Number(e.temporada.slice(0, 4)) * 10 + (e.temporada.includes('/') ? 5 : 0), categorias: {} });
         const fila = porTemporada.get(e.temporada);
         const cat = categoriaDe(e.nombre_torneo);
