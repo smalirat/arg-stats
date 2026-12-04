@@ -97,14 +97,14 @@ def imagen_ubuntu(compute, comp, shape):
     return imagenes[0]
 
 
-def crear(compute, comp, ad, shape, subred, imagen, llave, ocpus, memoria):
+def crear(compute, comp, ad, shape, subred, imagen, llave, ocpus, memoria, nombre=NOMBRE):
     m = oci.core.models
     return compute.launch_instance(m.LaunchInstanceDetails(
-        compartment_id=comp, availability_domain=ad, display_name=NOMBRE, shape=shape,
+        compartment_id=comp, availability_domain=ad, display_name=nombre, shape=shape,
         # Las Flex llevan su tamaño; la micro tiene uno fijo
         shape_config=m.LaunchInstanceShapeConfigDetails(ocpus=ocpus, memory_in_gbs=memoria) if shape == A1 else None,
         source_details=m.InstanceSourceViaImageDetails(image_id=imagen.id),
-        create_vnic_details=m.CreateVnicDetails(subnet_id=subred.id, assign_public_ip=True, display_name=f"{NOMBRE}-vnic"),
+        create_vnic_details=m.CreateVnicDetails(subnet_id=subred.id, assign_public_ip=True, display_name=f"{nombre}-vnic"),
         metadata={"ssh_authorized_keys": llave})).data
 
 
@@ -114,8 +114,10 @@ def main():
     ap.add_argument("--memoria", type=float, default=12, help="GB")
     ap.add_argument("--cada", type=int, default=120, help="segundos entre rondas")
     ap.add_argument("--micro", action="store_true", help="directo la VM.Standard.E2.1.Micro")
+    ap.add_argument("--nombre", default=NOMBRE, help="nombre de la VM (default: argstats)")
     ap.add_argument("--micro-despues", type=int, default=0, help="rondas de A1 sin lugar antes de pasar a la micro (0: nunca)")
     args = ap.parse_args()
+    nombre = args.nombre
 
     config = oci.config.from_file()
     comp = config["tenancy"]  # compartment raíz
@@ -123,10 +125,10 @@ def main():
     compute = oci.core.ComputeClient(config)
     net = oci.core.VirtualNetworkClient(config)
 
-    existentes = [i for i in compute.list_instances(comp, display_name=NOMBRE).data
+    existentes = [i for i in compute.list_instances(comp, display_name=nombre).data
                   if i.lifecycle_state not in ("TERMINATED", "TERMINATING")]
     if existentes:
-        raise SystemExit(f'Ya hay una VM "{NOMBRE}" ({existentes[0].lifecycle_state}): no creo otra')
+        raise SystemExit(f'Ya hay una VM "{nombre}" ({existentes[0].lifecycle_state}): no creo otra')
 
     ads = [ad.name for ad in identity.list_availability_domains(comp).data]
     subred = asegurar_subred(net, comp)
@@ -141,7 +143,7 @@ def main():
         ronda += 1
         for ad in ads:
             try:
-                instancia = crear(compute, comp, ad, shape, subred, imagen, llave, args.ocpus, args.memoria)
+                instancia = crear(compute, comp, ad, shape, subred, imagen, llave, args.ocpus, args.memoria, nombre)
                 log(f"ronda {ronda} {ad}: creada, esperando a que arranque...")
                 break
             except oci.exceptions.ServiceError as e:

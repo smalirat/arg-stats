@@ -1,0 +1,35 @@
+#!/bin/bash
+# Publica la base local (Postgres en Docker) en la VM de la base: dump, copia y restauración.
+#
+# Uso (Git Bash, con el contenedor de la base local prendido):
+#   ARGSTATS_DB_URL=postgresql://... bash deploy/publicar-base.sh
+# Variables opcionales:
+#   BASE_HOST       usuario@ip de la VM de la base (default ubuntu@152.67.58.41)
+#   BASE_LLAVE      llave SSH (default ~/.ssh/oracle_argstats)
+#   BASE_CONTENEDOR contenedor de la base local (default argstats-db)
+set -euo pipefail
+export MSYS_NO_PATHCONV=1   # que Git Bash no reescriba /tmp/... al pasarlo a docker
+
+: "${ARGSTATS_DB_URL:?Falta ARGSTATS_DB_URL (la de la base local)}"
+HOST=${BASE_HOST:-ubuntu@152.67.58.41}
+LLAVE=${BASE_LLAVE:-$HOME/.ssh/oracle_argstats}
+CONTENEDOR=${BASE_CONTENEDOR:-argstats-db}
+# Dentro del contenedor Postgres escucha en 5432, no en el puerto publicado
+URL_INTERNA=$(echo "$ARGSTATS_DB_URL" | sed -E 's#@(127\.0\.0\.1|localhost):[0-9]+/#@127.0.0.1:5432/#')
+LOCAL=$(mktemp -d)/argstats.dump
+command -v cygpath >/dev/null && LOCAL=$(cygpath -m "$LOCAL")   # docker.exe necesita la ruta de Windows
+SSH=(ssh -i "$LLAVE" -o BatchMode=yes "$HOST")
+DIR=$(cd "$(dirname "$0")" && pwd)
+
+echo "== Dump de la base local"
+docker exec "$CONTENEDOR" pg_dump "$URL_INTERNA" -Fc -Z 6 -f /tmp/argstats.dump
+docker cp "$CONTENEDOR:/tmp/argstats.dump" "$LOCAL"
+docker exec "$CONTENEDOR" rm -f /tmp/argstats.dump
+ls -la "$LOCAL"
+
+echo "== Copia a $HOST"
+scp -q -i "$LLAVE" -o BatchMode=yes "$LOCAL" "$DIR/restaurar-base.sh" "$HOST:/tmp/"
+rm -f "$LOCAL"
+
+echo "== Restauración"
+"${SSH[@]}" "sudo bash /tmp/restaurar-base.sh /tmp/argstats.dump && rm -f /tmp/argstats.dump"
