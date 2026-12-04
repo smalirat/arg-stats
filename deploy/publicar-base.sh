@@ -7,6 +7,8 @@
 #   BASE_HOST       usuario@ip de la VM de la base (default ubuntu@152.67.58.41)
 #   BASE_LLAVE      llave SSH (default ~/.ssh/oracle_argstats)
 #   BASE_CONTENEDOR contenedor de la base local (default argstats-db)
+#   PUBLICAR_FORZAR=1 publicar aunque verificar-base.sql encuentre errores
+# Antes de publicar corre verificar-base.sql: con algún error no publica.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1   # que Git Bash no reescriba /tmp/... al pasarlo a docker
 
@@ -20,6 +22,17 @@ LOCAL=$(mktemp -d)/argstats.dump
 command -v cygpath >/dev/null && LOCAL=$(cygpath -m "$LOCAL")   # docker.exe necesita la ruta de Windows
 SSH=(ssh -i "$LLAVE" -o BatchMode=yes "$HOST")
 DIR=$(cd "$(dirname "$0")" && pwd)
+
+echo "== Controles (verificar-base.sql)"
+CONTROLES=$(docker exec -i "$CONTENEDOR" psql "$URL_INTERNA" -tA -F'|' -v ON_ERROR_STOP=1 < "$DIR/verificar-base.sql")
+echo "$CONTROLES" | awk -F'|' '$3 > 0 { printf "   %-6s %-50s %6s  %s\n", $1, $2, $3, substr($4, 1, 120) }'
+if echo "$CONTROLES" | awk -F'|' '$1 == "error" && $3 > 0 { e = 1 } END { exit !e }'; then
+    if [ "${PUBLICAR_FORZAR:-0}" != 1 ]; then
+        echo "Hay errores: no publico. Corregirlos (o PUBLICAR_FORZAR=1 para publicar igual)."
+        exit 1
+    fi
+    echo "Hay errores, pero PUBLICAR_FORZAR=1: publico igual."
+fi
 
 echo "== Dump de la base local"
 docker exec "$CONTENEDOR" pg_dump "$URL_INTERNA" -Fc -Z 6 -f /tmp/argstats.dump

@@ -34,5 +34,11 @@ export const colorPuntaje = (puntaje: number | null | undefined) => {
   return "bg-[#c8102e] text-white";
 };
 
+// Rondas de eliminación como las guarda el ETL (1/8, 1/4, ..., final)
+const RONDAS_KO: Record<string, string> = {
+  "1/64": "64avos de final", "1/32": "32avos de final", "1/16": "16avos de final",
+  "1/8": "Octavos de final", "1/4": "Cuartos de final", "1/2": "Semifinales", final: "Final",
+};
+
 export const ronda = (r: string | null | undefined) =>
-  r == null ? "" : /^\d+$/.test(r) ? `Fecha ${r}` : r;
+  r == null ? "" : /^\d+$/.test(r) ? `Fecha ${r}` : RONDAS_KO[r.toLowerCase()] ?? r;

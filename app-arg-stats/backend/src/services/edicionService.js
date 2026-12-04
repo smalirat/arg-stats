@@ -4,6 +4,8 @@ const { competicionDe } = require('../config/competiciones');
 const { traerTodo } = require('../utils/traerTodo');
 const { esTerminado, esPendiente, claveCompeticion, construirTablas, agruparPosiciones, promedio } = require('../utils/futbol');
 const { cargarEquipos, COLUMNAS_PARTIDO, normalizarPartido, porFecha, partidoParaVista } = require('./comun');
+const { armarLlaves } = require('../utils/llaves');
+const { formatoDe } = require('../config/playoffs');
 
 // Mínimo de partidos con puntaje para el ranking de puntaje del torneo
 const MIN_PARTIDOS_PUNTAJE = 5;
@@ -73,7 +75,40 @@ const getEdicionDetails = async (id) => {
 
     const todos = partidosRaw.map(normalizarPartido).sort(porFecha);
     const partidos = todos.filter(p => p.edicion_id === edicionId);
-    const mini = await cargarEquipos(partidos.flatMap(p => [p.equipo_local_id, p.equipo_visitante_id]));
+    const posicionesEdicion = posicionesRes.data.filter(f => f.edicion_id === edicionId);
+
+    // Cuadro de eliminación (playoff o copa). Con formato conocido y sin playoff
+    // empezado, proyectado con la tabla actual (solo si ya se jugó algo)
+    const formato = formatoDe(edicion);
+    const cuadro = armarLlaves({
+        partidos,
+        posiciones: posicionesEdicion.some(f => f.partidos_jugados > 0) ? posicionesEdicion : [],
+        formato,
+    });
+
+    const mini = await cargarEquipos([
+        ...partidos.flatMap(p => [p.equipo_local_id, p.equipo_visitante_id]),
+        ...(cuadro?.rondas ?? []).flatMap(r => r.cruces.flatMap(c => c.equipos)).filter(id => id != null),
+    ]);
+    const llaves = cuadro && {
+        proyectado: cuadro.proyectado,
+        rondas: cuadro.rondas.map(r => ({
+            ronda: r.ronda,
+            cruces: r.cruces.map(c => ({
+                numero: c.numero,
+                estado: c.estado,
+                origen: c.origen ?? null,
+                equipos: c.equipos.map((id, i) => id == null ? null : {
+                    ...mini(id),
+                    semilla: c.semillas?.[i] ?? null,
+                    goles: c.goles ? c.goles[id] : null,
+                    penales: c.penales ? c.penales[id] : null,
+                    ganador: c.ganador === id,
+                }),
+                partidos: c.partidos.map(p => partidoParaVista(p, mini, edicion)),
+            })),
+        })),
+    };
 
     const tablas = construirTablas({
         ediciones: [edicion],
@@ -155,6 +190,7 @@ const getEdicionDetails = async (id) => {
         rondaActual: Math.max(0, rondaActual),
         rankings,
         equipos,
+        llaves,
     };
 };
 

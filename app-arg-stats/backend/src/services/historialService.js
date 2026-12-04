@@ -53,7 +53,11 @@ const ERAS = [
 
 // --- Campeones ----------------------------------------------------------------
 
-// Nombre corto del torneo de un playoff: "Liga Profesional Clausura Playoff" -> "Clausura"
+// Ediciones cuyo campeón sale de la final ("... Playoff" son las de antes de juntar
+// el playoff con su torneo)
+const CON_PLAYOFF = /^(Liga Profesional (Apertura|Clausura)|Copa de la Liga Profesional)( Playoff)?$/;
+
+// Nombre corto del torneo: "Liga Profesional Clausura" -> "Clausura"
 const torneoDePlayoff = (nombre) => nombre.startsWith('Copa de la Liga')
     ? 'Copa de la Liga'
     : nombre.replace('Liga Profesional', '').replace('Playoff', '').trim() || 'Liga Profesional';
@@ -127,10 +131,18 @@ const historial = conCache(async () => {
         const edicion = c.edicion ? edicionPorClave.get(c.edicion.join('|')) ?? null : null;
         return { torneo: c.torneo, temporada: c.temporada, equipo_id: c.equipo, edicion, orden: edicion ? ordenEdicion(edicion) : Number(c.temporada.slice(0, 4)) * 100 + 1 };
     });
-    for (const e of primera.filter(x => /playoff/i.test(x.nombre_torneo))) {
+    // Torneos con playoff (Apertura, Clausura y Copa de la Liga): el playoff va en la
+    // misma edición y el campeón es el ganador de la final. Si la lista fija ya tiene
+    // ese título (mismo torneo y año), queda el de la final, que apunta a la edición.
+    for (const e of primera.filter(x => CON_PLAYOFF.test(x.nombre_torneo))) {
         const final = partidos.find(p => p.edicion_id === e.edicion_id && String(p.ronda).toLowerCase() === 'final');
         const campeon = final && ganador(final);
-        if (campeon) campeones.push({ torneo: torneoDePlayoff(e.nombre_torneo), temporada: e.temporada, equipo_id: campeon, edicion: e, orden: ordenEdicion(e) });
+        if (!campeon) continue;
+        const torneo = torneoDePlayoff(e.nombre_torneo);
+        const anio = e.temporada.slice(0, 4);
+        const repetido = campeones.findIndex(c => c.torneo === torneo && c.temporada.slice(0, 4) === anio);
+        if (repetido >= 0) campeones.splice(repetido, 1);
+        campeones.push({ torneo, temporada: e.temporada, equipo_id: campeon, edicion: e, orden: ordenEdicion(e) });
     }
     campeones.sort((a, b) => b.orden - a.orden || b.torneo.localeCompare(a.torneo));
     // La Copa de la Liga (y la Copa Diego Maradona 2020) algunos registros la cuentan aparte de los títulos de liga

@@ -1,6 +1,7 @@
 // Lógica de fútbol compartida por los servicios: resultados, tablas de
 // posiciones (cargadas o calculadas con los partidos) y forma.
 const { competicionDe } = require('../config/competiciones');
+const { esEliminatoria } = require('./llaves');
 
 const TERMINADO = ['FT', 'AET', 'Pen'];
 const esTerminado = (p) => TERMINADO.includes(p.estado);
@@ -11,7 +12,7 @@ const esPendiente = (p, ahora = new Date().toISOString()) => !esTerminado(p) && 
 // Clave de agrupación: la competición de la edición, o la edición misma
 const claveCompeticion = (edicion) => competicionDe(edicion.nombre_torneo)?.prefijo ?? edicion.nombre_torneo;
 
-// Las copas y los playoffs son eliminación directa: no tienen tabla
+// Las copas y los reducidos (ediciones "... Playoff") son eliminación directa: no tienen tabla
 const tieneTabla = (edicion) =>
     competicionDe(edicion.nombre_torneo)?.prefijo !== 'Copa Argentina' && !/playoff/i.test(edicion.nombre_torneo);
 
@@ -77,7 +78,8 @@ const construirTablas = ({ ediciones, todasLasEdiciones = ediciones, partidos, p
         if (!tieneTabla(edicion)) continue;
 
         const comp = competicionDe(edicion.nombre_torneo);
-        const partidosEdicion = partidos.filter(p => p.edicion_id === edicion.edicion_id);
+        // El playoff va en la misma edición (rondas 1/8, 1/4...): no cuenta para la tabla
+        const partidosEdicion = partidos.filter(p => p.edicion_id === edicion.edicion_id && !esEliminatoria(p));
         let filas = posicionesPorEdicion.get(edicion.edicion_id);
 
         if (!filas?.length) {

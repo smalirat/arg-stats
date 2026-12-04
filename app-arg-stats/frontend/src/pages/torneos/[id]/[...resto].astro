@@ -7,6 +7,7 @@ import TablaPosiciones from "../../../components/TablaPosiciones.astro";
 import FilaPartido from "../../../components/FilaPartido.astro";
 import TablaStats from "../../../components/TablaStats.astro";
 import Cobertura from "../../../components/Cobertura.astro";
+import Llaves from "../../../components/Llaves.astro";
 import { pedirApi } from "../../../lib/api";
 import { EQUIPOS_TORNEO, hayDatos } from "../../../lib/columnas";
 import { TABS_TORNEO, slug, urlEquipo, urlJugador, urlTorneo } from "../../../lib/urls";
@@ -34,9 +35,14 @@ const rondaActual = data.rondaActual ?? 0;
 const rankings = data.rankings || { goleadores: [], asistentes: [], puntuados: [], xg: [] };
 const equipos = data.equipos || [];
 
+// Llaves: solo en ediciones con eliminación directa (o un playoff proyectado)
+const llaves = data.llaves ?? null;
+if (tab === "llaves" && !llaves) return Astro.redirect(urlTorneo(edicion), 302);
+
 const pestanas = [
   { etiqueta: "Resumen", tab: "resumen" },
   { etiqueta: "Partidos", tab: "partidos" },
+  ...(llaves ? [{ etiqueta: "Llaves", tab: "llaves" }] : []),
   { etiqueta: "Estadísticas", tab: "estadisticas" },
 ].map((p) => ({ etiqueta: p.etiqueta, href: urlTorneo(edicion, p.tab as any), activa: p.tab === tab }));
 
@@ -172,6 +178,8 @@ const stats = tab === "estadisticas"
         {!rondas.length && <p class="text-gray-500">No hay partidos cargados.</p>}
       </div>
     )}
+
+    {tab === "llaves" && llaves && <Llaves llaves={llaves} />}
 
     {tab === "estadisticas" && (
       <div class="space-y-4 mb-4">

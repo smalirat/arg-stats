@@ -4,11 +4,12 @@
 // desempates, puntos de 2 por victoria). Cada entrada apunta a su edición en la
 // base por (nombre_torneo, temporada); null si el torneo no está cargado.
 //
-// Los torneos con playoff (Copa de la Liga 2024 en adelante) no van acá: el
-// campeón sale de la final cargada (historialService), así los nuevos aparecen solos.
+// Los torneos con playoff (Apertura, Clausura y Copa de la Liga) no hace falta
+// agregarlos: el campeón sale de la final cargada (historialService), así los nuevos
+// aparecen solos. Si alguno está acá y también tiene la final, cuenta una sola vez.
 
 const B = 10077, R = 10076, IND = 10078, SL = 10083, EST = 10094, VEL = 10079, RAC = 10080, NOB = 10201,
-    RC = 10084, HUR = 10081, ARG = 10086, LAN = 10082, FER = 161733, BAN = 10087, CHA = 10093, COL = 25,
+    RC = 10084, HUR = 10081, ARG = 10086, LAN = 10082, FER = 161733, BAN = 10087, CHA = 10093, COL = 10088,
     QUI = 10226, ARS = 10098;
 
 const anual = (anio, equipo) => ({ torneo: 'Campeonato', temporada: String(anio), edicion: ['Campeonato', String(anio)], equipo });

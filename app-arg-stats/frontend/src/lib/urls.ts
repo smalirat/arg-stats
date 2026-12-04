@@ -16,7 +16,7 @@ type Partido = { partido_id: number; local?: { nombre?: string }; visitante?: { 
 type Jugador = { jugador_id: number; nombre?: string; nombre_completo?: string };
 
 export const TABS_EQUIPO = ["resumen", "partidos", "plantel", "estadisticas", "clasificacion"] as const;
-export const TABS_TORNEO = ["resumen", "partidos", "estadisticas"] as const;
+export const TABS_TORNEO = ["resumen", "partidos", "llaves", "estadisticas"] as const;
 export const TABS_JUGADOR = ["resumen", "estadisticas", "partidos", "tiros"] as const;
 export const TABS_HISTORIAL = ["campeones", "tabla", "records", "temporadas"] as const;
 

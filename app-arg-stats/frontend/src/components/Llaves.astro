@@ -1,0 +1,119 @@
+---
+// Cuadro de eliminación directa de un torneo (playoff o copa), armado en el backend
+// (utils/llaves.js). Sin JavaScript: columnas por ronda unidas con líneas finas.
+// El cruce k de una ronda lo juegan los ganadores de los cruces 2k-1 y 2k de la anterior.
+import Escudo from "./Escudo.astro";
+import { urlEquipo, urlPartido } from "../lib/urls";
+import { fechaCorta, ronda as nombreRonda } from "../lib/formato";
+
+interface Props {
+  llaves: { proyectado: boolean; rondas: { ronda: string; cruces: any[] }[] };
+}
+
+const { llaves } = Astro.props;
+
+// "Ganador octavos 3"
+const RONDA_CORTA: Record<string, string> = {
+  "1/64": "64avos", "1/32": "32avos", "1/16": "16avos", "1/8": "octavos", "1/4": "cuartos", "1/2": "semis", final: "final",
+};
+const origenTexto = (o: { ronda: string; numero: number } | undefined) =>
+  o ? `Ganador ${RONDA_CORTA[o.ronda] ?? o.ronda} ${o.numero}` : "A definir";
+
+// De a dos: cada par alimenta un cruce de la ronda siguiente
+const pares = (cruces: any[]) => {
+  const out: any[][] = [];
+  for (let i = 0; i < cruces.length; i += 2) out.push(cruces.slice(i, i + 2));
+  return out;
+};
+
+// Resultado de un equipo en el cruce: global si fue ida y vuelta; N/A si no se jugó
+const marcador = (e: any) => (e && e.goles != null ? String(e.goles) : "N/A");
+
+// Detalle debajo del cruce: ida y vuelta o fecha del próximo partido
+const detalle = (c: any) => {
+  const partes: string[] = [];
+  if (c.partidos.length > 1) {
+    partes.push(c.partidos.map((p: any, i: number) =>
+      `${i === 0 ? "Ida" : "Vuelta"} ${p.terminado ? `${p.goles_local}-${p.goles_visitante}` : "N/A"}`).join(" · "));
+  }
+  const proximo = c.partidos.find((p: any) => !p.terminado && p.fecha_utc);
+  if (proximo) partes.push(fechaCorta(proximo.fecha_utc));
+  return partes.join(" · ");
+};
+---
+
+<section class="border border-gray-300 bg-white" aria-labelledby="titulo-llaves">
+  <h2 id="titulo-llaves" class="bg-[#0f5231] text-white font-bold px-3 py-1.5">Llaves</h2>
+  {llaves.proyectado && (
+    <p class="px-3 py-2 text-xs text-gray-700 bg-[#f3f7f4] border-b border-gray-200">
+      <strong>Proyección:</strong> así quedarían los cruces si la fase regular terminara hoy. Cambia con cada fecha.
+    </p>
+  )}
+  <div class="overflow-x-auto p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f5231]" tabindex="0" aria-label="Cuadro de eliminación, se desplaza en horizontal">
+    <div class="llaves">
+      {llaves.rondas.map((r, ri) => (
+        <div class="ronda">
+          <h3 class="text-xs font-bold uppercase tracking-wide text-gray-600 pb-1 mb-1 border-b border-gray-300">{nombreRonda(r.ronda)}</h3>
+          <div class="cruces">
+            {pares(r.cruces).map((par) => (
+              <div class:list={["par", { unido: par.length === 2 && ri < llaves.rondas.length - 1 }]}>
+                {par.map((c: any) => (
+                  <div class="cruce">
+                    <ol class="border border-gray-300">
+                      {c.equipos.map((e: any, i: number) => (
+                        <li class:list={[
+                          "flex items-center gap-1.5 px-2 h-7 border-gray-200",
+                          i === 0 && "border-b",
+                          e?.ganador ? "font-bold text-gray-900 shadow-[inset_3px_0_0_#0f5231]" : "text-gray-700",
+                        ]}>
+                          {e?.semilla && <span class="w-5 shrink-0 text-[10px] text-gray-500 tabular-nums">{e.semilla}</span>}
+                          {e ? (
+                            <>
+                              <Escudo equipo={e} size={16} />
+                              <a href={urlEquipo(e)} class="truncate text-[#2a6496] hover:underline">{e.nombre}</a>
+                            </>
+                          ) : (
+                            <span class="truncate italic pr-0.5 text-gray-500">{origenTexto(c.origen?.[i])}</span>
+                          )}
+                          <span class:list={["ml-auto pl-2 tabular-nums whitespace-nowrap", marcador(e) === "N/A" && "text-xs font-normal text-gray-500"]}>
+                            {c.partidos.length === 1 && c.partidos[0].terminado
+                              ? <a href={urlPartido(c.partidos[0])} class="hover:underline">{marcador(e)}</a>
+                              : marcador(e)}
+                            {e?.penales != null && <span class="text-[11px] font-normal text-gray-500" title="Penales"> ({e.penales}<span class="sr-only"> en penales</span>)</span>}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                    {detalle(c) && <p class="detalle text-[11px] text-gray-500 truncate">{detalle(c)}</p>}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  /* Columnas de igual alto: cada par ocupa el mismo espacio y su centro queda a la
+     altura del cruce que alimenta en la ronda siguiente */
+  .llaves { display: flex; min-width: max-content; }
+  .ronda { display: flex; flex-direction: column; width: 14rem; }
+  .cruces { flex: 1; display: flex; flex-direction: column; }
+  .par { flex: 1; display: flex; flex-direction: column; justify-content: space-around; position: relative; padding-right: 1.25rem; }
+  /* Todos los cruces miden lo mismo (el detalle va en un lugar fijo debajo), así
+     las líneas caen en el centro de cada uno */
+  .cruce { position: relative; padding: 0.875rem 0; }
+  .detalle { position: absolute; left: 0; right: 0; bottom: 0; line-height: 0.875rem; }
+  /* "]" que une los dos cruces del par y la línea hacia la ronda siguiente */
+  .par.unido::after {
+    content: ""; position: absolute; right: 0.625rem; top: 25%; bottom: 25%;
+    border: 1px solid var(--color-gray-400, #9ca3af); border-left: 0;
+  }
+  .par.unido::before {
+    content: ""; position: absolute; right: 0; top: 50%; width: 0.625rem;
+    border-top: 1px solid var(--color-gray-400, #9ca3af);
+  }
+</style>
