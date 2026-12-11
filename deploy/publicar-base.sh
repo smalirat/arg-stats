@@ -12,6 +12,15 @@
 set -euo pipefail
 export MSYS_NO_PATHCONV=1   # que Git Bash no reescriba /tmp/... al pasarlo a docker
 
+# Desde 2026-12-11 la base maestra es la de la VM: las cargas automáticas (n8n en el
+# servidor, argstats-n8n/servidor) escriben ahí. Publicar la local la pisaría y se
+# perderían esas cargas. Solo con PUBLICAR_PISAR_SERVIDOR=1, sabiendo eso.
+if [ "${PUBLICAR_PISAR_SERVIDOR:-}" != 1 ]; then
+    echo "La base maestra ahora es la de la VM: publicar la local pisaría las cargas automáticas."
+    echo "Si de verdad querés reemplazarla: PUBLICAR_PISAR_SERVIDOR=1 bash deploy/publicar-base.sh"
+    exit 1
+fi
+
 : "${ARGSTATS_DB_URL:?Falta ARGSTATS_DB_URL (la de la base local)}"
 HOST=${BASE_HOST:-ubuntu@152.67.58.41}
 LLAVE=${BASE_LLAVE:-$HOME/.ssh/oracle_argstats}
