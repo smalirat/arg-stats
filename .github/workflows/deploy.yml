@@ -33,7 +33,7 @@ jobs:
       name: production
       url: https://arg-stats.duckdns.org
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # El commit que pasó el CI, no el último de master
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
